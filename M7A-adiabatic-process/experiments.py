@@ -95,6 +95,12 @@ def wave(gas: Gas, p0: float) -> tuple[Array, Array, Array, float]:
     centers: Array = np.array(cfg.SENSORS) * cfg.LENGTH
     width: float = cfg.SENSOR_WIDTH * cfg.LENGTH
 
+    if not 0 < width / 2 < centers[1] < centers[0] < cfg.LENGTH - width / 2:
+        raise ValueError("Укажите два слоя внутри сосуда от правого к левому")
+
+    if not 0 < cfg.SMOOTH <= cfg.WAVE_BLOCKS or cfg.SMOOTH % 2 == 0:
+        raise ValueError("Для сглаживания нужно нечётное число отсчётов")
+
     signals: Array = np.zeros((2, cfg.WAVE_BLOCKS))
     source: Gas = Gas(gas.r.copy(), gas.v.copy())
 
@@ -120,7 +126,8 @@ def wave(gas: Gas, p0: float) -> tuple[Array, Array, Array, float]:
     arrivals: Array = np.zeros(2)
 
     for j in range(2):
-        signals[j] = np.convolve(signals[j], np.ones(cfg.SMOOTH) / cfg.SMOOTH, "same")
+        padded = np.pad(signals[j], cfg.SMOOTH // 2, mode="edge")
+        signals[j] = np.convolve(padded, np.ones(cfg.SMOOTH) / cfg.SMOOTH, "valid")
 
         hits = np.flatnonzero(signals[j] >= threshold)
 
