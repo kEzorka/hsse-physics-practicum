@@ -88,3 +88,53 @@ def sudden(gas: Gas, p0: float) -> dict[str, Array]:
     loads: Array = np.full(cfg.FAST, p0 * cfg.RATIO)
 
     return run(gas, cfg.FAST, loads=loads)
+
+
+def wave(gas: Gas, p0: float) -> tuple[Array, Array, Array, float]:
+    """Два неподвижных слоя измеряют скорость потока к левой стенке."""
+    centers: Array = np.array(cfg.SENSORS) * cfg.LENGTH
+    width: float = cfg.SENSOR_WIDTH * cfg.LENGTH
+
+    signals: Array = np.zeros((2, cfg.WAVE_BLOCKS))
+    source: Gas = Gas(gas.r.copy(), gas.v.copy())
+
+    for _ in range(cfg.REPEATS):
+        run(source, cfg.SPACING)
+        sample: Gas = Gas(source.r.copy(), source.v.copy())
+
+        for i in range(cfg.WAVE_BLOCKS):
+            for _ in range(cfg.BLOCK):
+                step(sample, cfg.DT, p0 * cfg.RATIO)
+
+            for j, x in enumerate(centers):
+                inside = np.abs(sample.r[:, 0] - x) < width / 2
+
+                if x + width / 2 > sample.length or not inside.any():
+                    raise ValueError("Датчик вышел из газа или слой пуст")
+
+                signals[j, i] -= sample.v[inside, 0].mean() / cfg.REPEATS
+
+    times: Array = np.arange(1, cfg.WAVE_BLOCKS + 1) * cfg.BLOCK * cfg.DT
+    threshold = cfg.THRESHOLD * np.sqrt(cfg.K * cfg.TEMP / cfg.MASS)
+
+    arrivals: Array = np.zeros(2)
+
+    for j in range(2):
+        signals[j] = np.convolve(signals[j], np.ones(cfg.SMOOTH) / cfg.SMOOTH, "same")
+
+        hits = np.flatnonzero(signals[j] >= threshold)
+
+        if not hits.size or hits[0] == 0:
+            raise ValueError("Не удалось выделить фронт волны")
+
+        i = hits[0]
+        arrivals[j] = np.interp(
+            threshold, signals[j, i - 1 : i + 1], times[i - 1 : i + 1]
+        )
+
+    if arrivals[1] <= arrivals[0]:
+        raise ValueError("Не удалось определить задержку между датчиками")
+
+    speed = (centers[0] - centers[1]) / (arrivals[1] - arrivals[0])
+
+    return times, signals, arrivals, float(speed)
