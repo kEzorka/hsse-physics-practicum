@@ -24,8 +24,8 @@ def initialize(seed: int = cfg.SEED) -> Gas:
     if min(cfg.GRID) <= 0 or cfg.D <= 0 or min(box / cfg.GRID) <= cfg.D:
         raise ValueError("Для шаров недостаточно места на сетке")
 
-    if min(cfg.MASS, cfg.TEMP, cfg.PISTON_MASS) <= 0:
-        raise ValueError("Массы и температура должны быть положительными")
+    if np.prod(cfg.GRID) < 2:
+        raise ValueError("Нужно хотя бы две частицы")
 
     indices = np.indices(cfg.GRID).reshape(3, -1).T
     r: Array = (indices + 0.5) * (box / cfg.GRID)
@@ -44,17 +44,17 @@ def walls(gas: Gas, fixed: bool = True) -> float:
     """Отражение с учётом перелёта. Возвращает модуль импульса на левую стенку."""
     r, v = gas.r, gas.v
 
-    impulse = 2 * cfg.MASS * np.abs(v[r[:, 0] < 0, 0]).sum()
+    impulse = 2 * cfg.MASS * (-v[r[:, 0] < 0, 0]).clip(min=0).sum()
 
     low = r < 0
     r[low] *= -1
-    v[low] *= -1
+    v[low] = np.abs(v[low])
 
     limit: Array = np.array([gas.length if fixed else np.inf, cfg.WIDTH, cfg.WIDTH])
 
     high = r > limit
     r[high] = (2 * limit - r)[high]
-    v[high] *= -1
+    v[high] = -np.abs(v[high])
 
     return float(impulse)
 
@@ -99,4 +99,4 @@ def step(gas: Gas, dt: float) -> float:
 
     collide(gas)
 
-    return impulse
+    return impulse + walls(gas)
