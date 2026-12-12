@@ -87,16 +87,52 @@ def collide(gas: Gas) -> None:
             v[j] += relative * normal
 
 
-def step(gas: Gas, dt: float) -> float:
+def piston(gas: Gas) -> None:
+    """Упругие удары о правую стенку конечной массы вдоль x."""
+    for i in np.flatnonzero(gas.r[:, 0] > gas.length):
+        gas.r[i, 0] = 2 * gas.length - gas.r[i, 0]
+
+        relative = gas.v[i, 0] - gas.speed
+
+        if relative > 0:
+            impulse = 2 * relative / (1 / cfg.MASS + 1 / cfg.PISTON_MASS)
+
+            gas.v[i, 0] -= impulse / cfg.MASS
+            gas.speed += impulse / cfg.PISTON_MASS
+
+
+def step(gas: Gas, dt: float, pressure: float | None = None) -> float:
+    fixed: bool = pressure is None
+
+    if pressure is not None:
+        if pressure < 0:
+            raise ValueError("Отрицательное внешнее давление")
+
+        acceleration: float = -pressure * cfg.WIDTH**2 / cfg.PISTON_MASS
+        gas.speed += acceleration * dt / 2
+
     vmax = np.sqrt(np.max(np.sum(gas.v**2, axis=1)))
 
-    if dt <= 0 or 2 * vmax * dt > cfg.MAX_TRAVEL:
+    if dt <= 0 or max(2 * vmax, vmax + abs(gas.speed)) * dt > cfg.MAX_TRAVEL:
         raise ValueError("Проверьте шаг времени, возможен пропуск столкновения")
 
     gas.r += gas.v * dt
 
-    impulse = walls(gas)
+    if pressure is not None:
+        gas.length += gas.speed * dt
+
+        if gas.length <= cfg.D:
+            raise ValueError("Сосуд слишком мал")
+
+        gas.speed += acceleration * dt / 2
+
+        piston(gas)
+
+    impulse = walls(gas, fixed)
 
     collide(gas)
 
-    return impulse + walls(gas)
+    if pressure is not None:
+        piston(gas)
+
+    return impulse + walls(gas, fixed)

@@ -34,19 +34,34 @@ def measure(gas: Gas, impulse: float, duration: float) -> dict[str, float]:
     }
 
 
-def run(gas: Gas, blocks: int, dt: float = cfg.DT) -> dict[str, Array]:
+def run(
+    gas: Gas, blocks: int, dt: float = cfg.DT, loads: Array | None = None
+) -> dict[str, Array]:
     """Меняет состояние газа и возвращает временные ряды измерений."""
+    if blocks <= 0 or (loads is not None and len(loads) != blocks):
+        raise ValueError("Проверьте число интервалов и длину ряда давлений")
 
     rows: list[dict[str, float]] = []
+    work: float = 0.0
 
     for i in range(blocks):
+        load: float | None = None if loads is None else float(loads[i])
+
+        start: float = gas.length
         impulse: float = 0.0
 
         for _ in range(cfg.BLOCK):
-            impulse += step(gas, dt)
+            impulse += step(gas, dt, load)
 
         row: dict[str, float] = measure(gas, impulse, cfg.BLOCK * dt)
         row["time"] = (i + 1) * cfg.BLOCK * dt
+
+        if load is not None:
+            work += load * cfg.WIDTH**2 * (start - gas.length)
+
+            row["work"] = work
+            row["total"] = row["energy"] + cfg.PISTON_MASS * gas.speed**2 / 2
+            row["external"] = load
 
         rows.append(row)
 
@@ -57,3 +72,19 @@ def equilibrium(seed: int = cfg.SEED) -> tuple[Gas, dict[str, Array]]:
     gas: Gas = initialize(seed)
 
     return gas, run(gas, cfg.RELAX)
+
+
+def average(series: Array) -> float:
+    return float(series[-cfg.TAIL :].mean())
+
+
+def slow(gas: Gas, p0: float) -> dict[str, Array]:
+    loads: Array = np.linspace(p0, p0 * cfg.RATIO, cfg.SLOW)
+
+    return run(gas, cfg.SLOW, loads=loads)
+
+
+def sudden(gas: Gas, p0: float) -> dict[str, Array]:
+    loads: Array = np.full(cfg.FAST, p0 * cfg.RATIO)
+
+    return run(gas, cfg.FAST, loads=loads)
